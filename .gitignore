@@ -4,6 +4,10 @@ data/
 *.db-wal
 *.db-shm
 
+# Netlify local link state
+.netlify/
+.netlify
+
 # Python cache
 __pycache__/
 *.py[cod]
