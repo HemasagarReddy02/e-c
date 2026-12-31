@@ -6,8 +6,8 @@
     !IS_STATIC_HOST &&
     (window.location.protocol === "http:" || window.location.protocol === "https:");
 
-  const DEFAULT_FREE_SHIPPING_THRESHOLD = 75;
-  const DEFAULT_SHIPPING_FEE = 7.95;
+  const DEFAULT_FREE_SHIPPING_THRESHOLD = 6000;
+  const DEFAULT_SHIPPING_FEE = 499;
   const DEFAULT_TAX_RATE = 0.08;
 
   const FALLBACK_PROMO_CODES = {
@@ -21,8 +21,8 @@
       id: "lamp-01",
       name: "Brushed Steel Desk Lamp",
       category: "Workspace",
-      price: 89,
-      compareAt: 112,
+      price: 7499,
+      compareAt: 9399,
       rating: 4.9,
       reviews: 128,
       badge: "Bestseller",
@@ -48,7 +48,7 @@
       id: "mug-02",
       name: "Ceramic Pour-Over Mug",
       category: "Home",
-      price: 28,
+      price: 2349,
       compareAt: null,
       rating: 4.8,
       reviews: 94,
@@ -75,7 +75,7 @@
       id: "bottle-03",
       name: "Insulated Steel Bottle",
       category: "Drinkware",
-      price: 36,
+      price: 2999,
       compareAt: null,
       rating: 4.9,
       reviews: 215,
@@ -102,8 +102,8 @@
       id: "tote-04",
       name: "Heavyweight Canvas Tote",
       category: "Bags",
-      price: 48,
-      compareAt: 62,
+      price: 3999,
+      compareAt: 5199,
       rating: 4.7,
       reviews: 82,
       badge: "Sale",
@@ -129,7 +129,7 @@
       id: "speaker-05",
       name: "Tactile Wireless Speaker",
       category: "Tech",
-      price: 129,
+      price: 10799,
       compareAt: null,
       rating: 4.9,
       reviews: 67,
@@ -156,7 +156,7 @@
       id: "beanie-06",
       name: "Merino Wool Knit Beanie",
       category: "Apparel",
-      price: 34,
+      price: 2849,
       compareAt: null,
       rating: 4.8,
       reviews: 109,
@@ -183,8 +183,8 @@
       id: "kettle-07",
       name: "Gooseneck Stovetop Kettle",
       category: "Drinkware",
-      price: 68,
-      compareAt: 84,
+      price: 5699,
+      compareAt: 6999,
       rating: 4.9,
       reviews: 73,
       badge: "Sale",
@@ -209,7 +209,7 @@
       id: "tray-08",
       name: "Walnut Desk Organizer Tray",
       category: "Workspace",
-      price: 42,
+      price: 3499,
       compareAt: null,
       rating: 4.8,
       reviews: 61,
@@ -375,7 +375,7 @@
   }
 
   const formatMoney = (amount) =>
-    `$${Number(amount || 0).toLocaleString("en-US", {
+    `₹${Number(amount || 0).toLocaleString("en-IN", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
