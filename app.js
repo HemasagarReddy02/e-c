@@ -1,17 +1,20 @@
 (() => {
   "use strict";
 
-  const FREE_SHIPPING_THRESHOLD = 75;
-  const STANDARD_SHIPPING_FEE = 7.95;
-  const TAX_RATE = 0.08;
+  const API_ENABLED =
+    window.location.protocol === "http:" || window.location.protocol === "https:";
 
-  const PROMO_CODES = {
-    WELCOME10: { type: "percent", value: 0.1, label: "WELCOME10 (10% off)" },
-    SAVE15: { type: "percent", value: 0.15, label: "SAVE15 (15% off)" },
-    FREESHIP: { type: "shipping", value: 0, label: "FREESHIP (Free shipping)" },
+  const DEFAULT_FREE_SHIPPING_THRESHOLD = 75;
+  const DEFAULT_SHIPPING_FEE = 7.95;
+  const DEFAULT_TAX_RATE = 0.08;
+
+  const FALLBACK_PROMO_CODES = {
+    WELCOME10: { code: "WELCOME10", type: "percent", value: 0.1, label: "WELCOME10 (10% off)" },
+    SAVE15: { code: "SAVE15", type: "percent", value: 0.15, label: "SAVE15 (15% off)" },
+    FREESHIP: { code: "FREESHIP", type: "shipping", value: 0, label: "FREESHIP (Free shipping)" },
   };
 
-  const PRODUCTS = [
+  const FALLBACK_PRODUCTS = [
     {
       id: "lamp-01",
       name: "Brushed Steel Desk Lamp",
@@ -23,6 +26,7 @@
       badge: "Bestseller",
       badgeType: "default",
       featured: 1,
+      stock: 24,
       description:
         "Architectural dome desk lamp with warm-dimming LED bulb, weighted base, and braided fabric cord for calm, glare-free focus.",
       specs: [
@@ -49,6 +53,7 @@
       badge: "New",
       badgeType: "new",
       featured: 2,
+      stock: 40,
       description:
         "Wheel-thrown stoneware mug finished in a speckled satin glaze with an ergonomic curved handle that stays cool to the touch.",
       specs: [
@@ -75,6 +80,7 @@
       badge: "Bestseller",
       badgeType: "default",
       featured: 3,
+      stock: 55,
       description:
         "Triple-wall vacuum insulated bottle keeps drinks icy cold for 24 hours or hot for 12, topped with a leakproof stainless loop cap.",
       specs: [
@@ -101,6 +107,7 @@
       badge: "Sale",
       badgeType: "sale",
       featured: 4,
+      stock: 30,
       description:
         "Structured 18 oz organic cotton canvas carryall with a padded 16-inch laptop sleeve, water-resistant base, and magnetic snap closure.",
       specs: [
@@ -127,6 +134,7 @@
       badge: "New",
       badgeType: "new",
       featured: 5,
+      stock: 18,
       description:
         "Rich 360° acoustic sound wrapped in woven acoustic fabric and anodized aluminum with a weighted rotary volume dial.",
       specs: [
@@ -153,6 +161,7 @@
       badge: null,
       badgeType: null,
       featured: 6,
+      stock: 48,
       description:
         "Soft, breathable ribbed fisherman beanie spun from extra-fine non-itch merino wool for lightweight everyday warmth.",
       specs: [
@@ -179,6 +188,7 @@
       badge: "Sale",
       badgeType: "sale",
       featured: 7,
+      stock: 20,
       description:
         "Precision pour-over kettle engineered with a counterbalanced walnut handle and tapered spout for effortless bloom control.",
       specs: [
@@ -204,6 +214,7 @@
       badge: null,
       badgeType: null,
       featured: 8,
+      stock: 35,
       description:
         "CNC-milled solid American walnut catchall with cork-lined compartments sized for pens, earbuds, keys, and daily watches.",
       specs: [
@@ -223,38 +234,95 @@
   const STORAGE_KEY = "kova_store_state_v1";
 
   const state = {
+    products: [],
+    categories: ["All"],
     category: "All",
     search: "",
     sort: "featured",
     selectedColors: {},
     cart: [],
+    cartSummary: {
+      itemCount: 0,
+      promoCode: null,
+      promo: null,
+      subtotal: 0,
+      discount: 0,
+      shipping: 0,
+      tax: 0,
+      total: 0,
+      freeShippingThreshold: DEFAULT_FREE_SHIPPING_THRESHOLD,
+    },
     wishlist: [],
     promoCode: null,
     activeQuickView: null,
+    usingBackend: false,
   };
 
-  // Load persisted state safely
-  function loadState() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (saved) {
-        if (Array.isArray(saved.cart)) state.cart = saved.cart;
-        if (Array.isArray(saved.wishlist)) state.wishlist = saved.wishlist;
-        if (typeof saved.promoCode === "string" && PROMO_CODES[saved.promoCode]) {
-          state.promoCode = saved.promoCode;
-        }
-      }
-    } catch {
-      // Ignore storage access errors
+  async function apiRequest(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
     }
-    PRODUCTS.forEach((p) => {
+    const res = await fetch(path, {
+      ...options,
+      headers,
+      credentials: "same-origin",
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function applyServerCart(payload) {
+    state.cart = Array.isArray(payload.items) ? payload.items : [];
+    state.promoCode = payload.promoCode || null;
+    state.cartSummary = {
+      itemCount: payload.itemCount ?? 0,
+      promoCode: payload.promoCode || null,
+      promo: payload.promo || null,
+      subtotal: payload.subtotal ?? 0,
+      discount: payload.discount ?? 0,
+      shipping: payload.shipping ?? 0,
+      tax: payload.tax ?? 0,
+      total: payload.total ?? 0,
+      freeShippingThreshold: payload.freeShippingThreshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD,
+    };
+  }
+
+  function ensureColorSelections() {
+    state.products.forEach((p) => {
       if (state.selectedColors[p.id] == null) {
         state.selectedColors[p.id] = 0;
       }
     });
   }
 
-  function saveState() {
+  // Fallback localStorage state for file:// usage
+  function loadLocalState() {
+    state.products = FALLBACK_PRODUCTS.map((p) => ({ ...p }));
+    state.categories = ["All", ...new Set(state.products.map((p) => p.category))];
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved) {
+        if (Array.isArray(saved.cart)) state.cart = saved.cart;
+        if (Array.isArray(saved.wishlist)) state.wishlist = saved.wishlist;
+        if (typeof saved.promoCode === "string" && FALLBACK_PROMO_CODES[saved.promoCode]) {
+          state.promoCode = saved.promoCode;
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    ensureColorSelections();
+  }
+
+  function saveLocalState() {
+    if (state.usingBackend) return;
     try {
       localStorage.setItem(
         STORAGE_KEY,
@@ -269,14 +337,57 @@
     }
   }
 
+  async function initData() {
+    if (!API_ENABLED) {
+      loadLocalState();
+      return;
+    }
+
+    try {
+      const [productsData, cartData, wishlistData] = await Promise.all([
+        apiRequest("/api/products"),
+        apiRequest("/api/cart"),
+        apiRequest("/api/wishlist"),
+      ]);
+      state.usingBackend = true;
+      state.products = Array.isArray(productsData.products) ? productsData.products : [];
+      state.categories = Array.isArray(productsData.categories)
+        ? productsData.categories
+        : ["All", ...new Set(state.products.map((p) => p.category))];
+      state.wishlist = Array.isArray(wishlistData.productIds) ? wishlistData.productIds : [];
+      applyServerCart(cartData);
+      ensureColorSelections();
+    } catch (err) {
+      console.warn("Backend unavailable, falling back to local mode:", err);
+      state.usingBackend = false;
+      loadLocalState();
+      showToast("Running in offline mode (start server.py for database sync).", true);
+    }
+  }
+
+  async function refreshProducts() {
+    if (!state.usingBackend) return;
+    const data = await apiRequest("/api/products");
+    state.products = Array.isArray(data.products) ? data.products : state.products;
+    ensureColorSelections();
+  }
+
   const formatMoney = (amount) =>
-    `$${amount.toLocaleString("en-US", {
+    `$${Number(amount || 0).toLocaleString("en-US", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
 
   function getProduct(id) {
-    return PRODUCTS.find((p) => p.id === id);
+    return state.products.find((p) => p.id === id);
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
   }
 
   // Bespoke studio-lit vector product art (crisp offline & retina-ready)
@@ -410,7 +521,6 @@
     return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
   }
 
-  // Toast helper
   function showToast(message, isError = false) {
     const container = document.getElementById("toastContainer");
     const toast = document.createElement("div");
@@ -421,13 +531,12 @@
       toast.style.opacity = "0";
       toast.style.transition = "opacity 0.25s ease";
       setTimeout(() => toast.remove(), 260);
-    }, 2400);
+    }, 2600);
   }
 
-  // Filtering & sorting
   function getFilteredProducts() {
     const query = state.search.trim().toLowerCase();
-    let list = PRODUCTS.filter((p) => {
+    const list = state.products.filter((p) => {
       const matchesCat = state.category === "All" || p.category === state.category;
       const matchesSearch =
         !query ||
@@ -459,27 +568,24 @@
     return list;
   }
 
-  // Render category pills
   function renderCategoryPills() {
-    const categories = ["All", ...new Set(PRODUCTS.map((p) => p.category))];
     const container = document.getElementById("categoryPills");
-    container.innerHTML = categories
+    container.innerHTML = state.categories
       .map(
         (cat) => `
         <button
           type="button"
           class="pill-btn${state.category === cat ? " active" : ""}"
-          data-category="${cat}"
+          data-category="${escapeHtml(cat)}"
           role="tab"
           aria-selected="${state.category === cat}"
         >
-          ${cat}
+          ${escapeHtml(cat)}
         </button>`
       )
       .join("");
   }
 
-  // Render product grid
   function renderProducts() {
     const grid = document.getElementById("productGrid");
     const empty = document.getElementById("emptyState");
@@ -506,16 +612,23 @@
             : product.badgeType === "new"
               ? "tag tag-new"
               : "tag";
+        const outOfStock = typeof product.stock === "number" && product.stock <= 0;
 
         return `
-          <article class="product-card" data-product-id="${product.id}">
-            <div class="product-media" data-quick-view="${product.id}">
+          <article class="product-card" data-product-id="${escapeHtml(product.id)}">
+            <div class="product-media" data-quick-view="${escapeHtml(product.id)}">
               ${renderProductArt(product.artType, activeColor.hex, activeColor.bg)}
-              ${product.badge ? `<div class="product-tags"><span class="${tagClass}">${product.badge}</span></div>` : ""}
+              ${
+                outOfStock
+                  ? `<div class="product-tags"><span class="tag tag-sale">Sold Out</span></div>`
+                  : product.badge
+                    ? `<div class="product-tags"><span class="${tagClass}">${escapeHtml(product.badge)}</span></div>`
+                    : ""
+              }
               <button
                 type="button"
                 class="wishlist-btn${saved ? " saved" : ""}"
-                data-toggle-wishlist="${product.id}"
+                data-toggle-wishlist="${escapeHtml(product.id)}"
                 aria-label="${saved ? "Remove from wishlist" : "Save to wishlist"}"
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -523,17 +636,17 @@
                 </svg>
               </button>
               <div class="quick-actions">
-                <button type="button" class="qa-btn qa-add" data-quick-add="${product.id}">+ Add to Bag</button>
-                <button type="button" class="qa-btn qa-view" data-quick-view="${product.id}">Quick View</button>
+                <button type="button" class="qa-btn qa-add" data-quick-add="${escapeHtml(product.id)}" ${outOfStock ? "disabled" : ""}>${outOfStock ? "Out of Stock" : "+ Add to Bag"}</button>
+                <button type="button" class="qa-btn qa-view" data-quick-view="${escapeHtml(product.id)}">Quick View</button>
               </div>
             </div>
 
             <div class="product-body">
               <div class="product-meta">
-                <span>${product.category}</span>
+                <span>${escapeHtml(product.category)}</span>
                 <span class="rating"><span class="rating-star">★</span>${product.rating.toFixed(1)} <span>(${product.reviews})</span></span>
               </div>
-              <h3 class="product-title" data-quick-view="${product.id}">${product.name}</h3>
+              <h3 class="product-title" data-quick-view="${escapeHtml(product.id)}">${escapeHtml(product.name)}</h3>
               <div class="product-footer">
                 <div class="price-group">
                   <span class="price">${formatMoney(product.price)}</span>
@@ -547,9 +660,9 @@
                         type="button"
                         class="swatch${idx === colorIdx ? " active" : ""}"
                         style="background:${c.hex}"
-                        data-select-color="${product.id}:${idx}"
-                        title="${c.name}"
-                        aria-label="Select ${c.name}"
+                        data-select-color="${escapeHtml(product.id)}:${idx}"
+                        title="${escapeHtml(c.name)}"
+                        aria-label="Select ${escapeHtml(c.name)}"
                       ></button>`
                     )
                     .join("")}
@@ -561,41 +674,68 @@
       .join("");
   }
 
-  // Cart math
   function calculateTotals() {
+    if (state.usingBackend) {
+      return state.cartSummary;
+    }
+
     const subtotal = state.cart.reduce((sum, item) => {
       const p = getProduct(item.productId);
       return p ? sum + p.price * item.qty : sum;
     }, 0);
 
-    const promo = state.promoCode ? PROMO_CODES[state.promoCode] : null;
+    const promo = state.promoCode ? FALLBACK_PROMO_CODES[state.promoCode] : null;
     const discount = promo && promo.type === "percent" ? subtotal * promo.value : 0;
     const afterDiscount = Math.max(0, subtotal - discount);
 
     let shipping = 0;
     if (subtotal > 0) {
-      if (subtotal >= FREE_SHIPPING_THRESHOLD || (promo && promo.type === "shipping")) {
+      if (subtotal >= DEFAULT_FREE_SHIPPING_THRESHOLD || (promo && promo.type === "shipping")) {
         shipping = 0;
       } else {
-        shipping = STANDARD_SHIPPING_FEE;
+        shipping = DEFAULT_SHIPPING_FEE;
       }
     }
 
-    const tax = afterDiscount * TAX_RATE;
+    const tax = afterDiscount * DEFAULT_TAX_RATE;
     const total = afterDiscount + shipping + tax;
-    return { subtotal, discount, shipping, tax, total, promo };
+    return {
+      subtotal,
+      discount,
+      shipping,
+      tax,
+      total,
+      promo,
+      promoCode: state.promoCode,
+      freeShippingThreshold: DEFAULT_FREE_SHIPPING_THRESHOLD,
+    };
   }
 
   function getCartItemCount() {
+    if (state.usingBackend) return state.cartSummary.itemCount;
     return state.cart.reduce((sum, item) => sum + item.qty, 0);
   }
 
-  // Cart operations
-  function addToCart(productId, colorIndex = null, qty = 1) {
+  async function addToCart(productId, colorIndex = null, qty = 1) {
     const product = getProduct(productId);
     if (!product) return;
     const idx = colorIndex ?? state.selectedColors[productId] ?? 0;
     const color = product.colors[idx] || product.colors[0];
+
+    if (state.usingBackend) {
+      try {
+        const data = await apiRequest("/api/cart/items", {
+          method: "POST",
+          body: { productId, colorName: color.name, qty },
+        });
+        applyServerCart(data);
+        renderCart();
+        showToast(`Added ${product.name} (${color.name}) to bag`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+      return;
+    }
 
     const existing = state.cart.find(
       (item) => item.productId === productId && item.colorName === color.name
@@ -611,32 +751,84 @@
         qty,
       });
     }
-
-    saveState();
+    saveLocalState();
     renderCart();
     showToast(`Added ${product.name} (${color.name}) to bag`);
   }
 
-  function updateCartQty(index, delta) {
+  async function updateCartQty(index, delta) {
     const item = state.cart[index];
     if (!item) return;
-    item.qty += delta;
+    const newQty = item.qty + delta;
+
+    if (state.usingBackend && item.id != null) {
+      try {
+        const data = await apiRequest(`/api/cart/items/${item.id}`, {
+          method: "PATCH",
+          body: { qty: newQty },
+        });
+        applyServerCart(data);
+        renderCart();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+      return;
+    }
+
+    item.qty = newQty;
     if (item.qty <= 0) {
       state.cart.splice(index, 1);
     }
-    saveState();
+    saveLocalState();
     renderCart();
   }
 
-  function removeCartItem(index) {
+  async function removeCartItem(index) {
+    const item = state.cart[index];
+    if (!item) return;
+
+    if (state.usingBackend && item.id != null) {
+      try {
+        const data = await apiRequest(`/api/cart/items/${item.id}`, {
+          method: "DELETE",
+        });
+        applyServerCart(data);
+        renderCart();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+      return;
+    }
+
     state.cart.splice(index, 1);
-    saveState();
+    saveLocalState();
     renderCart();
   }
 
-  function toggleWishlist(productId) {
+  async function toggleWishlist(productId) {
     const product = getProduct(productId);
     if (!product) return;
+
+    if (state.usingBackend) {
+      try {
+        const data = await apiRequest("/api/wishlist/toggle", {
+          method: "POST",
+          body: { productId },
+        });
+        state.wishlist = Array.isArray(data.productIds) ? data.productIds : [];
+        showToast(
+          data.saved
+            ? `Saved ${product.name} to wishlist`
+            : `Removed ${product.name} from saved items`
+        );
+        renderProducts();
+        renderWishlist();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+      return;
+    }
+
     const exists = state.wishlist.indexOf(productId);
     if (exists >= 0) {
       state.wishlist.splice(exists, 1);
@@ -645,12 +837,11 @@
       state.wishlist.push(productId);
       showToast(`Saved ${product.name} to wishlist`);
     }
-    saveState();
+    saveLocalState();
     renderProducts();
     renderWishlist();
   }
 
-  // Render Cart Drawer
   function renderCart() {
     const count = getCartItemCount();
     document.getElementById("cartBadge").textContent = String(count);
@@ -659,19 +850,19 @@
     const itemsEl = document.getElementById("cartItems");
     const footerEl = document.getElementById("cartFooter");
     const { subtotal, discount, shipping, tax, total, promo } = calculateTotals();
+    const threshold = calculateTotals().freeShippingThreshold || DEFAULT_FREE_SHIPPING_THRESHOLD;
 
-    // Free shipping meter
     const meterText = document.getElementById("shippingText");
     const meterFill = document.getElementById("shippingProgress");
-    const pct = Math.min(100, (subtotal / FREE_SHIPPING_THRESHOLD) * 100);
+    const pct = Math.min(100, (subtotal / threshold) * 100);
     meterFill.style.width = `${pct}%`;
 
     if (subtotal === 0) {
-      meterText.innerHTML = `Add <strong>${formatMoney(FREE_SHIPPING_THRESHOLD)}</strong> more for free standard shipping`;
-    } else if (subtotal >= FREE_SHIPPING_THRESHOLD || (promo && promo.type === "shipping")) {
+      meterText.innerHTML = `Add <strong>${formatMoney(threshold)}</strong> more for free standard shipping`;
+    } else if (subtotal >= threshold || (promo && promo.type === "shipping")) {
       meterText.innerHTML = `<strong>You've unlocked free standard shipping!</strong>`;
     } else {
-      const remaining = FREE_SHIPPING_THRESHOLD - subtotal;
+      const remaining = threshold - subtotal;
       meterText.innerHTML = `Add <strong>${formatMoney(remaining)}</strong> more for free standard shipping`;
     }
 
@@ -697,18 +888,20 @@
     itemsEl.innerHTML = state.cart
       .map((item, idx) => {
         const p = getProduct(item.productId);
-        if (!p) return "";
+        const name = item.name || (p ? p.name : item.productId);
+        const price = item.price ?? (p ? p.price : 0);
+        const artType = item.artType || (p ? p.artType : "tray");
         return `
           <div class="drawer-item">
             <div class="drawer-thumb">
-              ${renderProductArt(p.artType, item.colorHex, item.colorBg)}
+              ${renderProductArt(artType, item.colorHex, item.colorBg)}
             </div>
             <div class="drawer-item-info">
               <div class="drawer-item-top">
-                <h4 class="drawer-item-title">${p.name}</h4>
-                <span class="drawer-item-price">${formatMoney(p.price * item.qty)}</span>
+                <h4 class="drawer-item-title">${escapeHtml(name)}</h4>
+                <span class="drawer-item-price">${formatMoney(price * item.qty)}</span>
               </div>
-              <span class="drawer-item-meta">${item.colorName} · ${formatMoney(p.price)} each</span>
+              <span class="drawer-item-meta">${escapeHtml(item.colorName)} · ${formatMoney(price)} each</span>
               <div class="drawer-item-controls">
                 <div class="qty-stepper">
                   <button type="button" data-cart-dec="${idx}" aria-label="Decrease quantity">−</button>
@@ -722,7 +915,6 @@
       })
       .join("");
 
-    // Promo display
     const appliedPromoEl = document.getElementById("appliedPromo");
     if (promo) {
       appliedPromoEl.hidden = false;
@@ -744,7 +936,6 @@
     document.getElementById("totalVal").textContent = formatMoney(total);
   }
 
-  // Render Wishlist Drawer
   function renderWishlist() {
     const badge = document.getElementById("wishlistBadge");
     const count = state.wishlist.length;
@@ -774,13 +965,13 @@
             </div>
             <div class="drawer-item-info">
               <div class="drawer-item-top">
-                <h4 class="drawer-item-title">${p.name}</h4>
+                <h4 class="drawer-item-title">${escapeHtml(p.name)}</h4>
                 <span class="drawer-item-price">${formatMoney(p.price)}</span>
               </div>
-              <span class="drawer-item-meta">${p.category} · ${c.name}</span>
+              <span class="drawer-item-meta">${escapeHtml(p.category)} · ${escapeHtml(c.name)}</span>
               <div class="drawer-item-controls">
-                <button type="button" class="btn btn-primary btn-sm" data-move-to-cart="${p.id}">Add to Bag</button>
-                <button type="button" class="text-link-danger" data-toggle-wishlist="${p.id}">Remove</button>
+                <button type="button" class="btn btn-primary btn-sm" data-move-to-cart="${escapeHtml(p.id)}">Add to Bag</button>
+                <button type="button" class="text-link-danger" data-toggle-wishlist="${escapeHtml(p.id)}">Remove</button>
               </div>
             </div>
           </div>`;
@@ -788,7 +979,6 @@
       .join("");
   }
 
-  // Quick View Modal
   function openQuickView(productId) {
     const product = getProduct(productId);
     if (!product) return;
@@ -797,7 +987,6 @@
       colorIndex: state.selectedColors[productId] ?? 0,
       qty: 1,
     };
-
     renderQuickView();
     closeAllOverlays(false);
     document.getElementById("overlay").hidden = false;
@@ -808,24 +997,27 @@
     if (!state.activeQuickView) return;
     const { productId, colorIndex, qty } = state.activeQuickView;
     const product = getProduct(productId);
+    if (!product) return;
     const activeColor = product.colors[colorIndex] || product.colors[0];
     const saved = state.wishlist.includes(productId);
+    const hasStock = typeof product.stock === "number";
+    const outOfStock = hasStock && product.stock <= 0;
 
     document.getElementById("quickViewContent").innerHTML = `
       <div class="qv-media">
         ${renderProductArt(product.artType, activeColor.hex, activeColor.bg)}
       </div>
       <div class="qv-details">
-        <span class="eyebrow">${product.category}</span>
-        <h2 id="qvTitle">${product.name}</h2>
+        <span class="eyebrow">${escapeHtml(product.category)}</span>
+        <h2 id="qvTitle">${escapeHtml(product.name)}</h2>
         <div class="rating"><span class="rating-star">★</span>${product.rating.toFixed(1)} <span>(${product.reviews} reviews)</span></div>
         <div class="qv-price-row">
           <span class="price">${formatMoney(product.price)}</span>
           ${product.compareAt ? `<span class="compare-price">${formatMoney(product.compareAt)}</span>` : ""}
         </div>
-        <p class="qv-desc">${product.description}</p>
+        <p class="qv-desc">${escapeHtml(product.description)}</p>
 
-        <span class="qv-option-label">Finish: ${activeColor.name}</span>
+        <span class="qv-option-label">Finish: ${escapeHtml(activeColor.name)}${hasStock ? ` · ${outOfStock ? "Out of stock" : `${product.stock} in stock`}` : ""}</span>
         <div class="qv-swatches">
           ${product.colors
             .map(
@@ -835,8 +1027,8 @@
                 class="swatch${idx === colorIndex ? " active" : ""}"
                 style="background:${c.hex}"
                 data-qv-color="${idx}"
-                title="${c.name}"
-                aria-label="Choose ${c.name}"
+                title="${escapeHtml(c.name)}"
+                aria-label="Choose ${escapeHtml(c.name)}"
               ></button>`
             )
             .join("")}
@@ -848,8 +1040,8 @@
             <span>${qty}</span>
             <button type="button" data-qv-inc aria-label="Increase quantity">+</button>
           </div>
-          <button type="button" class="btn btn-primary" style="flex:1" data-qv-add>
-            Add to Bag · ${formatMoney(product.price * qty)}
+          <button type="button" class="btn btn-primary" style="flex:1" data-qv-add ${outOfStock ? "disabled" : ""}>
+            ${outOfStock ? "Out of Stock" : `Add to Bag · ${formatMoney(product.price * qty)}`}
           </button>
           <button type="button" class="icon-btn" style="border-color:var(--border)" data-qv-wish aria-label="Save to wishlist">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="${saved ? "var(--accent)" : "none"}" stroke="${saved ? "var(--accent)" : "currentColor"}" stroke-width="1.9">
@@ -859,13 +1051,12 @@
         </div>
 
         <ul class="qv-specs">
-          ${product.specs.map((s) => `<li>${s}</li>`).join("")}
+          ${product.specs.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}
         </ul>
       </div>
     `;
   }
 
-  // Checkout Modal
   function openCheckout() {
     if (state.cart.length === 0) return;
     const { subtotal, discount, shipping, tax, total } = calculateTotals();
@@ -876,13 +1067,15 @@
     document.getElementById("checkoutSummaryItems").innerHTML = state.cart
       .map((item) => {
         const p = getProduct(item.productId);
+        const name = item.name || (p ? p.name : item.productId);
+        const price = item.price ?? (p ? p.price : 0);
         return `
           <div class="summary-item">
             <div>
-              <strong>${p.name}</strong>
-              <small>${item.colorName} × ${item.qty}</small>
+              <strong>${escapeHtml(name)}</strong>
+              <small>${escapeHtml(item.colorName)} × ${item.qty}</small>
             </div>
-            <span>${formatMoney(p.price * item.qty)}</span>
+            <span>${formatMoney(price * item.qty)}</span>
           </div>`;
       })
       .join("");
@@ -902,7 +1095,6 @@
     document.getElementById("checkoutModal").hidden = false;
   }
 
-  // Drawer & modal helpers
   function openDrawer(id) {
     closeAllOverlays(false);
     document.getElementById("overlay").hidden = false;
@@ -923,7 +1115,6 @@
     }
   }
 
-  // Event wiring
   function bindEvents() {
     document.getElementById("cartToggle").addEventListener("click", () => openDrawer("cartDrawer"));
     document.getElementById("wishlistToggle").addEventListener("click", () => openDrawer("wishlistDrawer"));
@@ -937,7 +1128,6 @@
       if (e.key === "Escape") closeAllOverlays();
     });
 
-    // Search & sort
     document.getElementById("searchInput").addEventListener("input", (e) => {
       state.search = e.target.value;
       renderProducts();
@@ -967,7 +1157,6 @@
       document.getElementById("shop").scrollIntoView({ behavior: "smooth" });
     });
 
-    // Category pill click
     document.getElementById("categoryPills").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-category]");
       if (!btn) return;
@@ -976,7 +1165,6 @@
       renderProducts();
     });
 
-    // Collection cards & footer category links
     document.querySelectorAll("[data-category-jump]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.category = btn.dataset.categoryJump;
@@ -994,10 +1182,9 @@
       });
     });
 
-    // Global delegated actions for product cards, hero quick-add, drawers, and quick view
     document.addEventListener("click", (e) => {
       const quickAdd = e.target.closest("[data-quick-add]");
-      if (quickAdd) {
+      if (quickAdd && !quickAdd.disabled) {
         addToCart(quickAdd.dataset.quickAdd);
         return;
       }
@@ -1024,8 +1211,7 @@
 
       const moveBtn = e.target.closest("[data-move-to-cart]");
       if (moveBtn) {
-        addToCart(moveBtn.dataset.moveToCart);
-        openDrawer("cartDrawer");
+        addToCart(moveBtn.dataset.moveToCart).then(() => openDrawer("cartDrawer"));
         return;
       }
 
@@ -1047,7 +1233,6 @@
         return;
       }
 
-      // Quick view controls
       if (state.activeQuickView) {
         const qvColor = e.target.closest("[data-qv-color]");
         if (qvColor) {
@@ -1061,46 +1246,78 @@
           return;
         }
         if (e.target.closest("[data-qv-inc]")) {
-          state.activeQuickView.qty += 1;
+          const p = getProduct(state.activeQuickView.productId);
+          const maxQty = p && typeof p.stock === "number" ? Math.max(1, p.stock) : 99;
+          state.activeQuickView.qty = Math.min(maxQty, state.activeQuickView.qty + 1);
           renderQuickView();
           return;
         }
         if (e.target.closest("[data-qv-add]")) {
+          const addBtn = e.target.closest("[data-qv-add]");
+          if (addBtn.disabled) return;
           const { productId, colorIndex, qty } = state.activeQuickView;
           state.selectedColors[productId] = colorIndex;
-          addToCart(productId, colorIndex, qty);
-          renderProducts();
-          openDrawer("cartDrawer");
+          addToCart(productId, colorIndex, qty).then(() => {
+            renderProducts();
+            openDrawer("cartDrawer");
+          });
           return;
         }
         if (e.target.closest("[data-qv-wish]")) {
-          toggleWishlist(state.activeQuickView.productId);
-          renderQuickView();
+          toggleWishlist(state.activeQuickView.productId).then(() => renderQuickView());
           return;
         }
       }
     });
 
     // Promo codes
-    document.getElementById("promoForm").addEventListener("submit", (e) => {
+    document.getElementById("promoForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const input = document.getElementById("promoInput");
       const code = input.value.trim().toUpperCase();
       if (!code) return;
-      if (!PROMO_CODES[code]) {
+
+      if (state.usingBackend) {
+        try {
+          const data = await apiRequest("/api/cart/promo", {
+            method: "POST",
+            body: { code },
+          });
+          applyServerCart(data);
+          input.value = "";
+          renderCart();
+          showToast(`Promo code ${code} applied!`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+        return;
+      }
+
+      if (!FALLBACK_PROMO_CODES[code]) {
         showToast("Invalid promo code. Try WELCOME10 or FREESHIP.", true);
         return;
       }
       state.promoCode = code;
       input.value = "";
-      saveState();
+      saveLocalState();
       renderCart();
       showToast(`Promo code ${code} applied!`);
     });
 
-    document.getElementById("removePromoBtn").addEventListener("click", () => {
+    document.getElementById("removePromoBtn").addEventListener("click", async () => {
+      if (state.usingBackend) {
+        try {
+          const data = await apiRequest("/api/cart/promo", { method: "DELETE" });
+          applyServerCart(data);
+          renderCart();
+          showToast("Promo code removed");
+        } catch (err) {
+          showToast(err.message, true);
+        }
+        return;
+      }
       state.promoCode = null;
-      saveState();
+      saveLocalState();
       renderCart();
       showToast("Promo code removed");
     });
@@ -1114,9 +1331,56 @@
       });
     });
 
-    document.getElementById("checkoutForm").addEventListener("submit", (e) => {
+    document.getElementById("checkoutForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const data = new FormData(e.target);
+      const form = e.target;
+      const data = new FormData(form);
+      const submitBtn = document.getElementById("placeOrderBtn");
+      submitBtn.disabled = true;
+
+      if (state.usingBackend) {
+        try {
+          const payload = {
+            fullName: String(data.get("fullName") || ""),
+            email: String(data.get("email") || ""),
+            address: String(data.get("address") || ""),
+            city: String(data.get("city") || ""),
+            state: String(data.get("state") || ""),
+            zip: String(data.get("zip") || ""),
+            payment: String(data.get("payment") || "card"),
+            cardNumber: String(data.get("cardNumber") || ""),
+          };
+          const { order } = await apiRequest("/api/orders", {
+            method: "POST",
+            body: payload,
+          });
+          document.getElementById("confirmedOrderId").textContent = `#${order.orderNumber}`;
+          document.getElementById("confirmedEmail").textContent = order.email;
+          document.getElementById("confirmedDetails").innerHTML = `
+            <div><strong>Recipient:</strong> ${escapeHtml(order.fullName)}</div>
+            <div><strong>Ship to:</strong> ${escapeHtml(order.address)}, ${escapeHtml(order.city)}, ${escapeHtml(order.state)} ${escapeHtml(order.zip)}</div>
+            <div><strong>Payment:</strong> ${escapeHtml(order.paymentMethod.toUpperCase())}${order.cardLast4 ? ` (•••• ${escapeHtml(order.cardLast4)})` : ""}</div>
+            <div><strong>Items:</strong> ${order.itemCount} ${order.itemCount === 1 ? "item" : "items"}</div>
+            <div><strong>Total:</strong> ${formatMoney(order.total)}</div>
+          `;
+
+          const freshCart = await apiRequest("/api/cart");
+          applyServerCart(freshCart);
+          await refreshProducts();
+          renderProducts();
+          renderCart();
+          form.reset();
+          document.getElementById("cardFields").hidden = false;
+          document.getElementById("checkoutFormView").hidden = true;
+          document.getElementById("orderSuccessView").hidden = false;
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          submitBtn.disabled = false;
+        }
+        return;
+      }
+
       const totals = calculateTotals();
       const orderNum = `KVA-${Math.floor(10000 + Math.random() * 89999)}`;
       const itemCount = getCartItemCount();
@@ -1132,12 +1396,13 @@
 
       state.cart = [];
       state.promoCode = null;
-      saveState();
+      saveLocalState();
       renderCart();
-      e.target.reset();
+      form.reset();
       document.getElementById("cardFields").hidden = false;
       document.getElementById("checkoutFormView").hidden = true;
       document.getElementById("orderSuccessView").hidden = false;
+      submitBtn.disabled = false;
     });
 
     document.getElementById("continueShoppingBtn").addEventListener("click", () => {
@@ -1146,34 +1411,53 @@
     });
 
     // Newsletter
-    document.getElementById("newsletterForm").addEventListener("submit", (e) => {
+    document.getElementById("newsletterForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = document.getElementById("newsletterEmail");
-      if (!email.value.trim()) return;
-      email.value = "";
+      const input = document.getElementById("newsletterEmail");
+      const email = input.value.trim();
+      if (!email) return;
+
+      if (state.usingBackend) {
+        try {
+          const data = await apiRequest("/api/newsletter", {
+            method: "POST",
+            body: { email },
+          });
+          input.value = "";
+          if (data.cart) {
+            applyServerCart(data.cart);
+            renderCart();
+          }
+          showToast(
+            data.alreadySubscribed
+              ? "You're already subscribed! WELCOME10 is ready for your bag."
+              : "Subscribed! Code WELCOME10 (10% off) is ready in your bag."
+          );
+        } catch (err) {
+          showToast(err.message, true);
+        }
+        return;
+      }
+
+      input.value = "";
       if (!state.promoCode) {
         state.promoCode = "WELCOME10";
-        saveState();
+        saveLocalState();
         renderCart();
       }
       showToast("Subscribed! Code WELCOME10 (10% off) is ready in your bag.");
     });
   }
 
-  function escapeHtml(str) {
-    return str
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
+  async function init() {
+    document.getElementById("heroArtwork").innerHTML = renderProductArt("lamp", "#262626", "#e6dfd4", true);
+    await initData();
+    renderCategoryPills();
+    renderProducts();
+    renderCart();
+    renderWishlist();
+    bindEvents();
   }
 
-  // Initialize
-  loadState();
-  document.getElementById("heroArtwork").innerHTML = renderProductArt("lamp", "#262626", "#e6dfd4", true);
-  renderCategoryPills();
-  renderProducts();
-  renderCart();
-  renderWishlist();
-  bindEvents();
+  init();
 })();
