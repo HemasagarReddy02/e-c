@@ -29,8 +29,8 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "kova.db"
 
-FREE_SHIPPING_THRESHOLD = 75.0
-STANDARD_SHIPPING_FEE = 7.95
+FREE_SHIPPING_THRESHOLD = 6000.0
+STANDARD_SHIPPING_FEE = 499.0
 TAX_RATE = 0.08
 SESSION_COOKIE_NAME = "kova_sid"
 
@@ -56,8 +56,8 @@ SEED_PRODUCTS = [
         "id": "lamp-01",
         "name": "Brushed Steel Desk Lamp",
         "category": "Workspace",
-        "price": 89.0,
-        "compare_at": 112.0,
+        "price": 7499.0,
+        "compare_at": 9399.0,
         "rating": 4.9,
         "reviews": 128,
         "badge": "Bestseller",
@@ -85,7 +85,7 @@ SEED_PRODUCTS = [
         "id": "mug-02",
         "name": "Ceramic Pour-Over Mug",
         "category": "Home",
-        "price": 28.0,
+        "price": 2349.0,
         "compare_at": None,
         "rating": 4.8,
         "reviews": 94,
@@ -114,7 +114,7 @@ SEED_PRODUCTS = [
         "id": "bottle-03",
         "name": "Insulated Steel Bottle",
         "category": "Drinkware",
-        "price": 36.0,
+        "price": 2999.0,
         "compare_at": None,
         "rating": 4.9,
         "reviews": 215,
@@ -143,8 +143,8 @@ SEED_PRODUCTS = [
         "id": "tote-04",
         "name": "Heavyweight Canvas Tote",
         "category": "Bags",
-        "price": 48.0,
-        "compare_at": 62.0,
+        "price": 3999.0,
+        "compare_at": 5199.0,
         "rating": 4.7,
         "reviews": 82,
         "badge": "Sale",
@@ -172,7 +172,7 @@ SEED_PRODUCTS = [
         "id": "speaker-05",
         "name": "Tactile Wireless Speaker",
         "category": "Tech",
-        "price": 129.0,
+        "price": 10799.0,
         "compare_at": None,
         "rating": 4.9,
         "reviews": 67,
@@ -201,7 +201,7 @@ SEED_PRODUCTS = [
         "id": "beanie-06",
         "name": "Merino Wool Knit Beanie",
         "category": "Apparel",
-        "price": 34.0,
+        "price": 2849.0,
         "compare_at": None,
         "rating": 4.8,
         "reviews": 109,
@@ -230,8 +230,8 @@ SEED_PRODUCTS = [
         "id": "kettle-07",
         "name": "Gooseneck Stovetop Kettle",
         "category": "Drinkware",
-        "price": 68.0,
-        "compare_at": 84.0,
+        "price": 5699.0,
+        "compare_at": 6999.0,
         "rating": 4.9,
         "reviews": 73,
         "badge": "Sale",
@@ -258,7 +258,7 @@ SEED_PRODUCTS = [
         "id": "tray-08",
         "name": "Walnut Desk Organizer Tray",
         "category": "Workspace",
-        "price": 42.0,
+        "price": 3499.0,
         "compare_at": None,
         "rating": 4.8,
         "reviews": 61,
