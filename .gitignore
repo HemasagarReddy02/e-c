@@ -1,0 +1,11 @@
+# SQLite database files
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.env
+.env
