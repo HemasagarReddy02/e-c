@@ -43,6 +43,7 @@
         { name: "Warm Terracotta", hex: "#c26238", bg: "#efe5dc" },
       ],
       artType: "lamp",
+      image: "images/lamp-01.jpg",
     },
     {
       id: "mug-02",
@@ -70,6 +71,7 @@
         { name: "Slate", hex: "#4b5563", bg: "#e3e5e8" },
       ],
       artType: "mug",
+      image: "images/mug-02.jpg",
     },
     {
       id: "bottle-03",
@@ -97,6 +99,7 @@
         { name: "Sand", hex: "#cbbda8", bg: "#eee8de" },
       ],
       artType: "bottle",
+      image: "images/bottle-03.jpg",
     },
     {
       id: "tote-04",
@@ -124,6 +127,7 @@
         { name: "Rust", hex: "#a85232", bg: "#efe4dc" },
       ],
       artType: "tote",
+      image: "images/tote-04.jpg",
     },
     {
       id: "speaker-05",
@@ -151,6 +155,7 @@
         { name: "Forest", hex: "#385947", bg: "#e3eae5" },
       ],
       artType: "speaker",
+      image: "images/speaker-05.jpg",
     },
     {
       id: "beanie-06",
@@ -178,6 +183,7 @@
         { name: "Pine", hex: "#2e4d3b", bg: "#e3eae5" },
       ],
       artType: "beanie",
+      image: "images/beanie-06.jpg",
     },
     {
       id: "kettle-07",
@@ -204,6 +210,7 @@
         { name: "Cream", hex: "#e8e2d5", bg: "#eeeae2" },
       ],
       artType: "kettle",
+      image: "images/kettle-07.jpg",
     },
     {
       id: "tray-08",
@@ -230,6 +237,117 @@
         { name: "Natural Oak", hex: "#c3a378", bg: "#f0eae0" },
       ],
       artType: "tray",
+      image: "images/tray-08.jpg",
+    },
+    {
+      id: "throw-09",
+      name: "Woven Linen Throw Blanket",
+      category: "Home",
+      price: 4999,
+      compareAt: 6299,
+      rating: 4.9,
+      reviews: 88,
+      badge: "Bestseller",
+      badgeType: "default",
+      featured: 9,
+      stock: 22,
+      description:
+        "Stone-washed European flax linen throw with soft crinkled texture and delicate hand-knotted fringe for year-round comfort.",
+      specs: [
+        "100% OEKO-TEX certified European linen",
+        "140 × 200 cm generous sofa drape",
+        "Pre-washed for breathable softness",
+        "Machine washable, gets softer with age",
+      ],
+      colors: [
+        { name: "Oatmeal Sand", hex: "#d9cfc0", bg: "#ece7de" },
+        { name: "Warm Clay", hex: "#b77c60", bg: "#efe5dc" },
+        { name: "Pebble Gray", hex: "#8c8b86", bg: "#e6e5e2" },
+      ],
+      artType: "throw",
+      image: "images/throw-09.jpg",
+    },
+    {
+      id: "notebook-10",
+      name: "Hardcover Dotted Notebook Set",
+      category: "Workspace",
+      price: 1499,
+      compareAt: null,
+      rating: 4.8,
+      reviews: 114,
+      badge: "New",
+      badgeType: "new",
+      featured: 10,
+      stock: 60,
+      description:
+        "Pair of lay-flat linen-bound A5 dotted notebooks printed on fountain-pen friendly 120 gsm ivory paper with ribbon bookmarks.",
+      specs: [
+        "Set of 2 A5 hardcover notebooks (160 pages each)",
+        "120 gsm acid-free bleed-resistant paper",
+        "5 mm subtle dot grid & rear pocket",
+        "Elastic closure & woven ribbon marker",
+      ],
+      colors: [
+        { name: "Stone & Olive", hex: "#6c7258", bg: "#ede6df" },
+        { name: "Charcoal & Sand", hex: "#3d3f42", bg: "#e6e4e0" },
+      ],
+      artType: "notebook",
+      image: "images/notebook-10.jpg",
+    },
+    {
+      id: "wallet-11",
+      name: "Minimalist Leather Card Wallet",
+      category: "Bags",
+      price: 2499,
+      compareAt: null,
+      rating: 4.9,
+      reviews: 97,
+      badge: null,
+      badgeType: null,
+      featured: 11,
+      stock: 42,
+      description:
+        "Slim full-grain vegetable-tanned bifold card wallet with RFID lining, tonal saddle stitching, and space for up to 8 cards plus folded notes.",
+      specs: [
+        "Full-grain vegetable-tanned leather",
+        "Holds 6–8 cards & flat currency",
+        "Integrated RFID protection",
+        "10 × 7.5 × 0.8 cm pocket profile",
+      ],
+      colors: [
+        { name: "Cognac", hex: "#9b5e35", bg: "#eee8de" },
+        { name: "Espresso", hex: "#3d2920", bg: "#e8e3de" },
+        { name: "Obsidian", hex: "#222224", bg: "#e4e4e2" },
+      ],
+      artType: "wallet",
+      image: "images/wallet-11.jpg",
+    },
+    {
+      id: "headphones-12",
+      name: "Wireless Over-Ear Headphones",
+      category: "Tech",
+      price: 14999,
+      compareAt: 17999,
+      rating: 4.9,
+      reviews: 143,
+      badge: "Sale",
+      badgeType: "sale",
+      featured: 12,
+      stock: 15,
+      description:
+        "Studio-tuned active noise-canceling headphones with anodized aluminum yokes, plush memory-foam ear cushions, and 40-hour battery life.",
+      specs: [
+        "Hybrid ANC + transparency mode",
+        "40-hour playback · USB-C fast charge",
+        "Bluetooth 5.4 multipoint pairing",
+        "Includes hard travel case & AUX cable",
+      ],
+      colors: [
+        { name: "Matte Charcoal", hex: "#2c2e33", bg: "#e4e5e7" },
+        { name: "Warm Silver", hex: "#b7b5ae", bg: "#eceae6" },
+      ],
+      artType: "headphones",
+      image: "images/headphones-12.jpg",
     },
   ];
 
@@ -392,7 +510,15 @@
       .replaceAll('"', "&quot;");
   }
 
-  // Bespoke studio-lit vector product art (crisp offline & retina-ready)
+  function renderProductMedia(imageSrc, name, artType, hex, bg = "#ece7de", isHero = false) {
+    if (imageSrc) {
+      const loading = isHero ? "eager" : "lazy";
+      return `<img src="${escapeHtml(imageSrc)}" alt="${escapeHtml(name)}" loading="${loading}" decoding="async" />`;
+    }
+    return renderProductArt(artType, hex, bg, isHero);
+  }
+
+  // Fallback studio-lit vector product art
   function renderProductArt(type, hex, bg = "#ece7de", isHero = false) {
     const shade = adjustColor(hex, -28);
     const tint = adjustColor(hex, 26);
@@ -619,7 +745,7 @@
         return `
           <article class="product-card" data-product-id="${escapeHtml(product.id)}">
             <div class="product-media" data-quick-view="${escapeHtml(product.id)}">
-              ${renderProductArt(product.artType, activeColor.hex, activeColor.bg)}
+              ${renderProductMedia(product.image || `images/${product.id}.jpg`, `${product.name} — ${activeColor.name}`, product.artType, activeColor.hex, activeColor.bg)}
               ${
                 outOfStock
                   ? `<div class="product-tags"><span class="tag tag-sale">Sold Out</span></div>`
@@ -896,7 +1022,7 @@
         return `
           <div class="drawer-item">
             <div class="drawer-thumb">
-              ${renderProductArt(artType, item.colorHex, item.colorBg)}
+              ${renderProductMedia(item.image || (p && p.image) || `images/${item.productId}.jpg`, name, artType, item.colorHex, item.colorBg)}
             </div>
             <div class="drawer-item-info">
               <div class="drawer-item-top">
@@ -963,7 +1089,7 @@
         return `
           <div class="drawer-item">
             <div class="drawer-thumb">
-              ${renderProductArt(p.artType, c.hex, c.bg)}
+              ${renderProductMedia(p.image || `images/${p.id}.jpg`, p.name, p.artType, c.hex, c.bg)}
             </div>
             <div class="drawer-item-info">
               <div class="drawer-item-top">
@@ -1007,7 +1133,7 @@
 
     document.getElementById("quickViewContent").innerHTML = `
       <div class="qv-media">
-        ${renderProductArt(product.artType, activeColor.hex, activeColor.bg)}
+        ${renderProductMedia(product.image || `images/${product.id}.jpg`, `${product.name} — ${activeColor.name}`, product.artType, activeColor.hex, activeColor.bg)}
       </div>
       <div class="qv-details">
         <span class="eyebrow">${escapeHtml(product.category)}</span>
@@ -1452,7 +1578,14 @@
   }
 
   async function init() {
-    document.getElementById("heroArtwork").innerHTML = renderProductArt("lamp", "#262626", "#e6dfd4", true);
+    document.getElementById("heroArtwork").innerHTML = renderProductMedia(
+      "images/lamp-01.jpg",
+      "Brushed Steel Desk Lamp",
+      "lamp",
+      "#262626",
+      "#e6dfd4",
+      true
+    );
     await initData();
     renderCategoryPills();
     renderProducts();

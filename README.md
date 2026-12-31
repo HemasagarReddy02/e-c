@@ -11,7 +11,7 @@ python server.py
 Open **http://127.0.0.1:8000** in your browser.
 
 On first launch, `server.py` automatically creates `data/kova.db`, initializes the schema, and seeds:
-- **8 products** with live inventory counts
+- **12 products** with real studio product photos (`images/*.jpg`) and live inventory counts
 - **3 promo codes:** `WELCOME10` (10% off), `SAVE15` (15% off), `FREESHIP` (free shipping)
 
 Configure host/port with environment variables if needed:
@@ -43,5 +43,5 @@ Configure host/port with environment variables if needed:
 - All SQL queries are parameterized.
 - Totals (subtotal, discount, shipping, tax) are computed authoritatively on the server.
 - Raw card numbers and CVCs are never stored (only payment method and optional last 4 digits).
-- Only allowlisted frontend assets (`index.html`, `styles.css`, `app.js`) are served statically; `server.py` and `data/` are blocked.
+- Only allowlisted frontend assets (`index.html`, `styles.css`, `app.js`, and `images/*.jpg`) are served statically; `server.py` and `data/` are blocked.
 - Opening `index.html` directly via `file://` gracefully falls back to client-side `localStorage` mode.

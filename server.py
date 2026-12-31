@@ -41,6 +41,7 @@ STATIC_ALLOWLIST = {
     "/styles.css": "styles.css",
     "/app.js": "app.js",
 }
+SAFE_IMAGE_RE = re.compile(r"^/images/([a-z0-9-]+\.jpg)$")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
@@ -282,6 +283,120 @@ SEED_PRODUCTS = [
         ],
         "art_type": "tray",
     },
+    {
+        "id": "throw-09",
+        "name": "Woven Linen Throw Blanket",
+        "category": "Home",
+        "price": 4999.0,
+        "compare_at": 6299.0,
+        "rating": 4.9,
+        "reviews": 88,
+        "badge": "Bestseller",
+        "badge_type": "default",
+        "featured": 9,
+        "stock": 22,
+        "description": (
+            "Stone-washed European flax linen throw with soft crinkled texture and "
+            "delicate hand-knotted fringe for year-round comfort."
+        ),
+        "specs": [
+            "100% OEKO-TEX certified European linen",
+            "140 × 200 cm generous sofa drape",
+            "Pre-washed for breathable softness",
+            "Machine washable, gets softer with age",
+        ],
+        "colors": [
+            {"name": "Oatmeal Sand", "hex": "#d9cfc0", "bg": "#ece7de"},
+            {"name": "Warm Clay", "hex": "#b77c60", "bg": "#efe5dc"},
+            {"name": "Pebble Gray", "hex": "#8c8b86", "bg": "#e6e5e2"},
+        ],
+        "art_type": "throw",
+    },
+    {
+        "id": "notebook-10",
+        "name": "Hardcover Dotted Notebook Set",
+        "category": "Workspace",
+        "price": 1499.0,
+        "compare_at": None,
+        "rating": 4.8,
+        "reviews": 114,
+        "badge": "New",
+        "badge_type": "new",
+        "featured": 10,
+        "stock": 60,
+        "description": (
+            "Pair of lay-flat linen-bound A5 dotted notebooks printed on fountain-pen "
+            "friendly 120 gsm ivory paper with ribbon bookmarks."
+        ),
+        "specs": [
+            "Set of 2 A5 hardcover notebooks (160 pages each)",
+            "120 gsm acid-free bleed-resistant paper",
+            "5 mm subtle dot grid & rear pocket",
+            "Elastic closure & woven ribbon marker",
+        ],
+        "colors": [
+            {"name": "Stone & Olive", "hex": "#6c7258", "bg": "#ede6df"},
+            {"name": "Charcoal & Sand", "hex": "#3d3f42", "bg": "#e6e4e0"},
+        ],
+        "art_type": "notebook",
+    },
+    {
+        "id": "wallet-11",
+        "name": "Minimalist Leather Card Wallet",
+        "category": "Bags",
+        "price": 2499.0,
+        "compare_at": None,
+        "rating": 4.9,
+        "reviews": 97,
+        "badge": None,
+        "badge_type": None,
+        "featured": 11,
+        "stock": 42,
+        "description": (
+            "Slim full-grain vegetable-tanned bifold card wallet with RFID lining, "
+            "tonal saddle stitching, and space for up to 8 cards plus folded notes."
+        ),
+        "specs": [
+            "Full-grain vegetable-tanned leather",
+            "Holds 6–8 cards & flat currency",
+            "Integrated RFID protection",
+            "10 × 7.5 × 0.8 cm pocket profile",
+        ],
+        "colors": [
+            {"name": "Cognac", "hex": "#9b5e35", "bg": "#eee8de"},
+            {"name": "Espresso", "hex": "#3d2920", "bg": "#e8e3de"},
+            {"name": "Obsidian", "hex": "#222224", "bg": "#e4e4e2"},
+        ],
+        "art_type": "wallet",
+    },
+    {
+        "id": "headphones-12",
+        "name": "Wireless Over-Ear Headphones",
+        "category": "Tech",
+        "price": 14999.0,
+        "compare_at": 17999.0,
+        "rating": 4.9,
+        "reviews": 143,
+        "badge": "Sale",
+        "badge_type": "sale",
+        "featured": 12,
+        "stock": 15,
+        "description": (
+            "Studio-tuned active noise-canceling headphones with anodized aluminum "
+            "yokes, plush memory-foam ear cushions, and 40-hour battery life."
+        ),
+        "specs": [
+            "Hybrid ANC + transparency mode",
+            "40-hour playback · USB-C fast charge",
+            "Bluetooth 5.4 multipoint pairing",
+            "Includes hard travel case & AUX cable",
+        ],
+        "colors": [
+            {"name": "Matte Charcoal", "hex": "#2c2e33", "bg": "#e4e5e7"},
+            {"name": "Warm Silver", "hex": "#b7b5ae", "bg": "#eceae6"},
+        ],
+        "art_type": "headphones",
+    },
 ]
 
 
@@ -461,6 +576,7 @@ def serialize_product(row: sqlite3.Row) -> dict[str, Any]:
         "specs": json.loads(row["specs_json"]),
         "colors": json.loads(row["colors_json"]),
         "artType": row["art_type"],
+        "image": f"images/{row['id']}.jpg",
     }
 
 
@@ -518,6 +634,7 @@ def build_cart_payload(conn: sqlite3.Connection, session_id: str) -> dict[str, A
                 "name": r["name"],
                 "price": round(unit_price, 2),
                 "artType": r["art_type"],
+                "image": f"images/{r['product_id']}.jpg",
                 "stock": int(r["stock"]),
                 "colorName": r["color_name"],
                 "colorHex": r["color_hex"],
@@ -1229,14 +1346,21 @@ class KovaHandler(BaseHTTPRequestHandler):
 
     def _serve_static(self, path: str) -> None:
         rel_name = STATIC_ALLOWLIST.get(path)
-        if not rel_name:
-            self._send_json(404, {"error": "Not found."})
-            return
-
-        file_path = (BASE_DIR / rel_name).resolve()
-        if not file_path.is_file() or file_path.parent != BASE_DIR:
-            self._send_json(404, {"error": "File not found."})
-            return
+        if rel_name:
+            file_path = (BASE_DIR / rel_name).resolve()
+            if not file_path.is_file() or file_path.parent != BASE_DIR:
+                self._send_json(404, {"error": "File not found."})
+                return
+        else:
+            img_match = SAFE_IMAGE_RE.match(path)
+            if not img_match:
+                self._send_json(404, {"error": "Not found."})
+                return
+            images_dir = (BASE_DIR / "images").resolve()
+            file_path = (images_dir / img_match.group(1)).resolve()
+            if not file_path.is_file() or file_path.parent != images_dir:
+                self._send_json(404, {"error": "File not found."})
+                return
 
         data = file_path.read_bytes()
         content_type, _ = mimetypes.guess_type(str(file_path))
@@ -1248,6 +1372,8 @@ class KovaHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        if path.startswith("/images/"):
+            self.send_header("Cache-Control", "public, max-age=86400")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
