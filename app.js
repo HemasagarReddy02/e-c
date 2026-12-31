@@ -1,8 +1,10 @@
 (() => {
   "use strict";
 
+  const IS_STATIC_HOST = /\.github\.io$/i.test(window.location.hostname);
   const API_ENABLED =
-    window.location.protocol === "http:" || window.location.protocol === "https:";
+    !IS_STATIC_HOST &&
+    (window.location.protocol === "http:" || window.location.protocol === "https:");
 
   const DEFAULT_FREE_SHIPPING_THRESHOLD = 75;
   const DEFAULT_SHIPPING_FEE = 7.95;
