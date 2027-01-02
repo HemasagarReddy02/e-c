@@ -1,10 +1,18 @@
 (() => {
   "use strict";
 
+  // Set this to your deployed Render backend URL (no trailing slash), e.g.:
+  // "https://kova-backend.onrender.com"
+  const RENDER_API_URL = "";
+  const API_BASE_URL = RENDER_API_URL.replace(/\/+$/, "");
+
   const IS_STATIC_HOST = /\.(github\.io|netlify\.app)$/i.test(window.location.hostname);
   const API_ENABLED =
-    !IS_STATIC_HOST &&
-    (window.location.protocol === "http:" || window.location.protocol === "https:");
+    Boolean(API_BASE_URL) ||
+    (!IS_STATIC_HOST &&
+      (window.location.protocol === "http:" || window.location.protocol === "https:"));
+
+  const SESSION_STORAGE_KEY = "kova_session_id_v1";
 
   const DEFAULT_FREE_SHIPPING_THRESHOLD = 6000;
   const DEFAULT_SHIPPING_FEE = 499;
@@ -378,15 +386,35 @@
     usingBackend: false,
   };
 
+  function getSessionId() {
+    try {
+      let sid = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!sid || !/^[A-Za-z0-9_-]{16,128}$/.test(sid)) {
+        const bytes = new Uint8Array(18);
+        crypto.getRandomValues(bytes);
+        sid = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem(SESSION_STORAGE_KEY, sid);
+      }
+      return sid;
+    } catch {
+      return null;
+    }
+  }
+
   async function apiRequest(path, options = {}) {
     const headers = { ...(options.headers || {}) };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
-    const res = await fetch(path, {
+    const isCrossOrigin = Boolean(API_BASE_URL);
+    if (isCrossOrigin) {
+      const sid = getSessionId();
+      if (sid) headers["X-Session-Id"] = sid;
+    }
+    const res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers,
-      credentials: "same-origin",
+      credentials: isCrossOrigin ? "omit" : "same-origin",
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
     const data = await res.json().catch(() => ({}));

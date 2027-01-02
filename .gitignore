@@ -4,6 +4,17 @@ data/
 *.db-wal
 *.db-shm
 
+# Environment & sensitive credentials
+.env
+*.env
+.env.*
+*.pem
+*.key
+credentials*.json
+
+# Node modules (if added later)
+node_modules/
+
 # Netlify local link state
 .netlify/
 .netlify
@@ -11,5 +22,3 @@ data/
 # Python cache
 __pycache__/
 *.py[cod]
-*.env
-.env

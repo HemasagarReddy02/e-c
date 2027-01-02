@@ -27,7 +27,19 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
-DB_PATH = DATA_DIR / "kova.db"
+DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "kova.db"))).expanduser()
+
+DEFAULT_CORS_ORIGINS = (
+    "https://hemasagarreddy02.github.io,"
+    "https://kova-everyday-essentials.netlify.app,"
+    "http://127.0.0.1:8000,"
+    "http://localhost:8000"
+)
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
+    if origin.strip()
+]
 
 FREE_SHIPPING_THRESHOLD = 6000.0
 STANDARD_SHIPPING_FEE = 499.0
@@ -406,7 +418,7 @@ def utc_now_iso() -> str:
 
 @contextmanager
 def get_db() -> Iterator[sqlite3.Connection]:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.row_factory = sqlite3.Row
     try:
@@ -767,6 +779,29 @@ class KovaHandler(BaseHTTPRequestHandler):
 
         return secrets.token_urlsafe(24), True
 
+    def _cors_origin(self) -> str | None:
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if not origin:
+            return None
+        if "*" in CORS_ORIGINS:
+            return origin
+        if origin in CORS_ORIGINS:
+            return origin
+        return None
+
+    def _send_cors_headers(self) -> None:
+        allowed_origin = self._cors_origin()
+        if allowed_origin:
+            self.send_header("Access-Control-Allow-Origin", allowed_origin)
+            self.send_header("Vary", "Origin")
+            self.send_header(
+                "Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS"
+            )
+            self.send_header(
+                "Access-Control-Allow-Headers", "Content-Type, X-Session-Id"
+            )
+            self.send_header("Access-Control-Max-Age", "86400")
+
     def _send_json(
         self,
         status: int,
@@ -780,6 +815,7 @@ class KovaHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._send_cors_headers()
         if set_cookie_sid:
             self.send_header(
                 "Set-Cookie",
@@ -1378,6 +1414,12 @@ class KovaHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self._send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path.startswith("/api/"):
@@ -1409,11 +1451,13 @@ class KovaHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     init_db()
-    host = os.environ.get("HOST", "127.0.0.1")
+    default_host = "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1"
+    host = os.environ.get("HOST", default_host)
     port = int(os.environ.get("PORT", "8000"))
     server = ThreadingHTTPServer((host, port), KovaHandler)
     print(f"KOVA backend running at http://{host}:{port}")
     print(f"SQLite database: {DB_PATH}")
+    print(f"Allowed CORS origins: {', '.join(CORS_ORIGINS)}")
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()
