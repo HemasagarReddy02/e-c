@@ -1678,3 +1678,60 @@ a {
     padding: 1.35rem;
   }
 }
+
+/* Account Modal */
+.account-card {
+  max-width: 460px;
+  padding: 2rem;
+}
+
+.auth-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.account-email {
+  margin: 0.25rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+
+.account-orders {
+  margin: 1.5rem 0;
+}
+
+.account-orders h3 {
+  margin: 0 0 0.75rem;
+  font-size: 0.95rem;
+}
+
+.account-orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.account-order-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.86rem;
+}
+
+.account-order-row small {
+  display: block;
+  color: var(--ink-muted);
+  margin-top: 0.15rem;
+}
+
+.icon-btn.signed-in {
+  border-color: var(--accent);
+  color: var(--accent);
+}

@@ -13,6 +13,7 @@
       (window.location.protocol === "http:" || window.location.protocol === "https:"));
 
   const SESSION_STORAGE_KEY = "kova_session_id_v1";
+  const AUTH_TOKEN_KEY = "kova_auth_token_v1";
 
   const DEFAULT_FREE_SHIPPING_THRESHOLD = 6000;
   const DEFAULT_SHIPPING_FEE = 499;
@@ -384,7 +385,29 @@
     promoCode: null,
     activeQuickView: null,
     usingBackend: false,
+    user: null,
+    orders: [],
   };
+
+  function getAuthToken() {
+    try {
+      return localStorage.getItem(AUTH_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function setAuthToken(token) {
+    try {
+      if (token) {
+        localStorage.setItem(AUTH_TOKEN_KEY, token);
+      } else {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
 
   function getSessionId() {
     try {
@@ -410,6 +433,10 @@
     if (isCrossOrigin) {
       const sid = getSessionId();
       if (sid) headers["X-Session-Id"] = sid;
+    }
+    const token = getAuthToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
     }
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
@@ -505,6 +532,15 @@
       state.wishlist = Array.isArray(wishlistData.productIds) ? wishlistData.productIds : [];
       applyServerCart(cartData);
       ensureColorSelections();
+      if (getAuthToken()) {
+        try {
+          const meData = await apiRequest("/api/auth/me");
+          state.user = meData.user || null;
+        } catch {
+          setAuthToken("");
+          state.user = null;
+        }
+      }
     } catch (err) {
       console.warn("Backend unavailable, falling back to local mode:", err);
       state.usingBackend = false;
@@ -1245,6 +1281,15 @@
     `;
 
     document.getElementById("placeOrderBtn").textContent = `Place Demo Order · ${formatMoney(total)}`;
+    if (state.user) {
+      const form = document.getElementById("checkoutForm");
+      if (form.elements.fullName && !form.elements.fullName.value) {
+        form.elements.fullName.value = state.user.name || "";
+      }
+      if (form.elements.email && !form.elements.email.value) {
+        form.elements.email.value = state.user.email || "";
+      }
+    }
 
     closeAllOverlays(false);
     document.getElementById("overlay").hidden = false;
@@ -1259,6 +1304,79 @@
     drawer.setAttribute("aria-hidden", "false");
   }
 
+  function updateAccountIcon() {
+    const btn = document.getElementById("accountToggle");
+    if (!btn) return;
+    btn.classList.toggle("signed-in", Boolean(state.user));
+    btn.title = state.user ? `Signed in as ${state.user.name}` : "Account";
+  }
+
+  function setAuthTab(mode) {
+    const isLogin = mode === "login";
+    document.getElementById("authTabLogin").classList.toggle("active", isLogin);
+    document.getElementById("authTabLogin").setAttribute("aria-selected", String(isLogin));
+    document.getElementById("authTabRegister").classList.toggle("active", !isLogin);
+    document.getElementById("authTabRegister").setAttribute("aria-selected", String(!isLogin));
+    document.getElementById("loginForm").hidden = !isLogin;
+    document.getElementById("registerForm").hidden = isLogin;
+    document.getElementById("accountTitle").textContent = isLogin ? "Sign in" : "Create account";
+  }
+
+  async function renderAccountModal() {
+    const authView = document.getElementById("accountAuthView");
+    const profileView = document.getElementById("accountProfileView");
+    updateAccountIcon();
+
+    if (!state.user) {
+      authView.hidden = false;
+      profileView.hidden = true;
+      return;
+    }
+
+    authView.hidden = true;
+    profileView.hidden = false;
+    document.getElementById("accountRoleBadge").textContent =
+      state.user.role === "admin" ? "Admin" : "Customer";
+    document.getElementById("accountUserName").textContent = state.user.name;
+    document.getElementById("accountUserEmail").textContent = state.user.email;
+
+    const listEl = document.getElementById("accountOrdersList");
+    if (!state.usingBackend) {
+      listEl.innerHTML = `<p class="account-email">Start server.py or connect Render to view saved order history.</p>`;
+      return;
+    }
+    listEl.innerHTML = `<p class="account-email">Loading orders...</p>`;
+    try {
+      const data = await apiRequest("/api/orders");
+      const orders = Array.isArray(data.orders) ? data.orders : [];
+      if (orders.length === 0) {
+        listEl.innerHTML = `<p class="account-email">No orders placed yet.</p>`;
+        return;
+      }
+      listEl.innerHTML = orders
+        .map(
+          (o) => `
+          <div class="account-order-row">
+            <div>
+              <strong>#${escapeHtml(o.orderNumber)}</strong>
+              <small>${o.itemCount} ${o.itemCount === 1 ? "item" : "items"} · ${escapeHtml(o.status)}</small>
+            </div>
+            <strong>${formatMoney(o.total)}</strong>
+          </div>`
+        )
+        .join("");
+    } catch (err) {
+      listEl.innerHTML = `<p class="account-email">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  function openAccount() {
+    closeAllOverlays(false);
+    document.getElementById("overlay").hidden = false;
+    document.getElementById("accountModal").hidden = false;
+    renderAccountModal();
+  }
+
   function closeAllOverlays(hideOverlay = true) {
     document.getElementById("cartDrawer").classList.remove("open");
     document.getElementById("cartDrawer").setAttribute("aria-hidden", "true");
@@ -1266,12 +1384,79 @@
     document.getElementById("wishlistDrawer").setAttribute("aria-hidden", "true");
     document.getElementById("quickViewModal").hidden = true;
     document.getElementById("checkoutModal").hidden = true;
+    document.getElementById("accountModal").hidden = true;
     if (hideOverlay) {
       document.getElementById("overlay").hidden = true;
     }
   }
 
   function bindEvents() {
+    document.getElementById("accountToggle").addEventListener("click", openAccount);
+    document.getElementById("closeAccountBtn").addEventListener("click", () => closeAllOverlays());
+    document.getElementById("authTabLogin").addEventListener("click", () => setAuthTab("login"));
+    document.getElementById("authTabRegister").addEventListener("click", () => setAuthTab("register"));
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.usingBackend) {
+        showToast("Accounts require the backend server (run server.py or connect Render).", true);
+        return;
+      }
+      const data = new FormData(e.target);
+      try {
+        const res = await apiRequest("/api/auth/login", {
+          method: "POST",
+          body: {
+            email: String(data.get("email") || ""),
+            password: String(data.get("password") || ""),
+          },
+        });
+        setAuthToken(res.token);
+        state.user = res.user;
+        e.target.reset();
+        renderAccountModal();
+        showToast(`Welcome back, ${res.user.name}!`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    document.getElementById("registerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.usingBackend) {
+        showToast("Accounts require the backend server (run server.py or connect Render).", true);
+        return;
+      }
+      const data = new FormData(e.target);
+      try {
+        const res = await apiRequest("/api/auth/register", {
+          method: "POST",
+          body: {
+            name: String(data.get("name") || ""),
+            email: String(data.get("email") || ""),
+            password: String(data.get("password") || ""),
+          },
+        });
+        setAuthToken(res.token);
+        state.user = res.user;
+        e.target.reset();
+        renderAccountModal();
+        showToast(`Account created — welcome, ${res.user.name}!`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      if (state.usingBackend) {
+        await apiRequest("/api/auth/logout", { method: "POST" }).catch(() => {});
+      }
+      setAuthToken("");
+      state.user = null;
+      renderAccountModal();
+      showToast("Signed out.");
+    });
+
     document.getElementById("cartToggle").addEventListener("click", () => openDrawer("cartDrawer"));
     document.getElementById("wishlistToggle").addEventListener("click", () => openDrawer("wishlistDrawer"));
     document.getElementById("closeCartBtn").addEventListener("click", () => closeAllOverlays());
@@ -1619,6 +1804,7 @@
     renderProducts();
     renderCart();
     renderWishlist();
+    updateAccountIcon();
     bindEvents();
   }
 

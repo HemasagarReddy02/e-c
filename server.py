@@ -11,6 +11,8 @@ Open:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import mimetypes
 import os
@@ -18,7 +20,7 @@ import re
 import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,6 +47,9 @@ FREE_SHIPPING_THRESHOLD = 6000.0
 STANDARD_SHIPPING_FEE = 499.0
 TAX_RATE = 0.08
 SESSION_COOKIE_NAME = "kova_sid"
+AUTH_COOKIE_NAME = "kova_auth"
+TOKEN_TTL_DAYS = 7
+PBKDF2_ITERATIONS = 120_000
 
 # Explicit allowlist of static files served from BASE_DIR
 STATIC_ALLOWLIST = {
@@ -416,6 +421,30 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        algo, iter_str, salt_hex, hash_hex = stored.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        iterations = int(iter_str)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(hash_hex)
+    except ValueError:
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(actual, expected)
+
+
+def hash_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
 @contextmanager
 def get_db() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -526,8 +555,43 @@ def init_db() -> None:
                 promo_code TEXT NOT NULL DEFAULT 'WELCOME10',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin')),
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            );
             """
         )
+
+        # Lightweight migration for existing databases missing orders.user_id
+        order_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(orders)").fetchall()
+        }
+        if "user_id" not in order_cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN user_id INTEGER REFERENCES users(id)")
+
+        # Optional admin account seed via environment variables (no hardcoded passwords)
+        admin_email = (os.environ.get("ADMIN_EMAIL") or "").strip().lower()
+        admin_password = os.environ.get("ADMIN_PASSWORD") or ""
+        if admin_email and EMAIL_RE.match(admin_email) and len(admin_password) >= 8:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO users (name, email, password_hash, role, created_at)
+                VALUES (?, ?, ?, 'admin', ?)
+                """,
+                ("KOVA Admin", admin_email, hash_password(admin_password), utc_now_iso()),
+            )
 
         # Seed promo codes idempotently
         conn.executemany(
@@ -798,7 +862,7 @@ class KovaHandler(BaseHTTPRequestHandler):
                 "Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS"
             )
             self.send_header(
-                "Access-Control-Allow-Headers", "Content-Type, X-Session-Id"
+                "Access-Control-Allow-Headers", "Content-Type, X-Session-Id, Authorization"
             )
             self.send_header("Access-Control-Max-Age", "86400")
 
@@ -808,6 +872,8 @@ class KovaHandler(BaseHTTPRequestHandler):
         payload: Any,
         *,
         set_cookie_sid: str | None = None,
+        set_cookie_auth: str | None = None,
+        clear_auth_cookie: bool = False,
     ) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
@@ -821,8 +887,97 @@ class KovaHandler(BaseHTTPRequestHandler):
                 "Set-Cookie",
                 f"{SESSION_COOKIE_NAME}={set_cookie_sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
             )
+        if set_cookie_auth:
+            self.send_header(
+                "Set-Cookie",
+                f"{AUTH_COOKIE_NAME}={set_cookie_auth}; Path=/; HttpOnly; SameSite=Lax; Max-Age={TOKEN_TTL_DAYS * 86400}",
+            )
+        elif clear_auth_cookie:
+            self.send_header(
+                "Set-Cookie",
+                f"{AUTH_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+            )
         self.end_headers()
         self.wfile.write(body)
+
+    def _extract_raw_token(self) -> str | None:
+        auth_header = (self.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            tok = auth_header[7:].strip()
+            if tok:
+                return tok
+        raw_cookie = self.headers.get("Cookie")
+        if raw_cookie:
+            jar = cookies.SimpleCookie()
+            try:
+                jar.load(raw_cookie)
+                morsel = jar.get(AUTH_COOKIE_NAME)
+                if morsel and morsel.value:
+                    return morsel.value
+            except cookies.CookieError:
+                pass
+        return None
+
+    def _get_current_user(self, conn: sqlite3.Connection) -> dict[str, Any] | None:
+        raw_token = self._extract_raw_token()
+        if not raw_token:
+            return None
+        row = conn.execute(
+            """
+            SELECT u.id, u.name, u.email, u.role, u.created_at, t.expires_at
+            FROM auth_tokens t
+            JOIN users u ON u.id = t.user_id
+            WHERE t.token_hash = ?
+            """,
+            (hash_token(raw_token),),
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            expires_at = datetime.fromisoformat(row["expires_at"])
+            if expires_at <= datetime.now(timezone.utc):
+                conn.execute("DELETE FROM auth_tokens WHERE token_hash = ?", (hash_token(raw_token),))
+                conn.commit()
+                return None
+        except ValueError:
+            return None
+        return {
+            "id": int(row["id"]),
+            "name": row["name"],
+            "email": row["email"],
+            "role": row["role"],
+            "createdAt": row["created_at"],
+        }
+
+    def _require_user(self, conn: sqlite3.Connection) -> dict[str, Any]:
+        user = self._get_current_user(conn)
+        if not user:
+            raise APIError(401, "Authentication required. Please sign in.")
+        return user
+
+    def _require_admin(self, conn: sqlite3.Connection) -> dict[str, Any]:
+        user = self._require_user(conn)
+        if user["role"] != "admin":
+            raise APIError(403, "Admin privileges required.")
+        return user
+
+    def _issue_auth_token(self, conn: sqlite3.Connection, user_id: int) -> str:
+        raw_token = secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(days=TOKEN_TTL_DAYS)
+        conn.execute(
+            """
+            INSERT INTO auth_tokens (token_hash, user_id, created_at, expires_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                hash_token(raw_token),
+                user_id,
+                now.isoformat(timespec="seconds"),
+                expires.isoformat(timespec="seconds"),
+            ),
+        )
+        return raw_token
 
     def _read_json(self) -> dict[str, Any]:
         length_str = self.headers.get("Content-Length") or "0"
@@ -852,6 +1007,7 @@ class KovaHandler(BaseHTTPRequestHandler):
                 if method == "GET" and path == "/api/health":
                     products_count = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
                     orders_count = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+                    users_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
                     subscribers_count = conn.execute(
                         "SELECT COUNT(*) FROM newsletter_subscribers"
                     ).fetchone()[0]
@@ -862,11 +1018,80 @@ class KovaHandler(BaseHTTPRequestHandler):
                             "database": str(DB_PATH.name),
                             "products": int(products_count),
                             "orders": int(orders_count),
+                            "users": int(users_count),
                             "subscribers": int(subscribers_count),
                         },
                         set_cookie_sid=cookie_out,
                     )
                     return
+
+                # --- Auth endpoints ---
+                if method == "POST" and path == "/api/auth/register":
+                    self._handle_register(conn, self._read_json(), cookie_out)
+                    return
+
+                if method == "POST" and path == "/api/auth/login":
+                    self._handle_login(conn, self._read_json(), cookie_out)
+                    return
+
+                if method == "POST" and path == "/api/auth/logout":
+                    raw_token = self._extract_raw_token()
+                    if raw_token:
+                        conn.execute(
+                            "DELETE FROM auth_tokens WHERE token_hash = ?",
+                            (hash_token(raw_token),),
+                        )
+                        conn.commit()
+                    self._send_json(
+                        200,
+                        {"loggedOut": True},
+                        set_cookie_sid=cookie_out,
+                        clear_auth_cookie=True,
+                    )
+                    return
+
+                if method == "GET" and path == "/api/auth/me":
+                    user = self._require_user(conn)
+                    self._send_json(200, {"user": user}, set_cookie_sid=cookie_out)
+                    return
+
+                # --- Admin-only RBAC endpoints ---
+                if method == "GET" and path == "/api/admin/orders":
+                    self._require_admin(conn)
+                    rows = conn.execute(
+                        "SELECT * FROM orders ORDER BY id DESC LIMIT 200"
+                    ).fetchall()
+                    self._send_json(
+                        200,
+                        {"orders": [serialize_order(conn, r) for r in rows]},
+                        set_cookie_sid=cookie_out,
+                    )
+                    return
+
+                if method == "POST" and path == "/api/admin/products":
+                    self._require_admin(conn)
+                    self._handle_admin_create_product(conn, self._read_json(), cookie_out)
+                    return
+
+                if path.startswith("/api/admin/products/"):
+                    self._require_admin(conn)
+                    product_id = unquote(path.removeprefix("/api/admin/products/")).strip()
+                    if method == "PATCH":
+                        self._handle_admin_update_product(
+                            conn, product_id, self._read_json(), cookie_out
+                        )
+                        return
+                    if method == "DELETE":
+                        cur = conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+                        conn.commit()
+                        if cur.rowcount == 0:
+                            raise APIError(404, "Product not found.")
+                        self._send_json(
+                            200,
+                            {"deleted": True, "id": product_id},
+                            set_cookie_sid=cookie_out,
+                        )
+                        return
 
                 if method == "GET" and path == "/api/products":
                     self._handle_list_products(conn, query, cookie_out)
@@ -944,10 +1169,17 @@ class KovaHandler(BaseHTTPRequestHandler):
                     return
 
                 if method == "GET" and path == "/api/orders":
-                    rows = conn.execute(
-                        "SELECT * FROM orders WHERE session_id = ? ORDER BY id DESC LIMIT 50",
-                        (session_id,),
-                    ).fetchall()
+                    user = self._get_current_user(conn)
+                    if user:
+                        rows = conn.execute(
+                            "SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+                            (user["id"],),
+                        ).fetchall()
+                    else:
+                        rows = conn.execute(
+                            "SELECT * FROM orders WHERE session_id = ? ORDER BY id DESC LIMIT 50",
+                            (session_id,),
+                        ).fetchall()
                     self._send_json(
                         200,
                         {"orders": [serialize_order(conn, r) for r in rows]},
@@ -957,10 +1189,17 @@ class KovaHandler(BaseHTTPRequestHandler):
 
                 if method == "GET" and path.startswith("/api/orders/"):
                     order_number = unquote(path.removeprefix("/api/orders/")).strip().upper()
-                    row = conn.execute(
-                        "SELECT * FROM orders WHERE order_number = ? AND session_id = ?",
-                        (order_number, session_id),
-                    ).fetchone()
+                    user = self._get_current_user(conn)
+                    if user:
+                        row = conn.execute(
+                            "SELECT * FROM orders WHERE order_number = ? AND (user_id = ? OR session_id = ?)",
+                            (order_number, user["id"], session_id),
+                        ).fetchone()
+                    else:
+                        row = conn.execute(
+                            "SELECT * FROM orders WHERE order_number = ? AND session_id = ?",
+                            (order_number, session_id),
+                        ).fetchone()
                     if not row:
                         raise APIError(404, "Order not found.")
                     self._send_json(200, serialize_order(conn, row), set_cookie_sid=cookie_out)
@@ -980,6 +1219,189 @@ class KovaHandler(BaseHTTPRequestHandler):
         except sqlite3.Error as err:
             print(f"SQLite error: {err}")
             self._send_json(500, {"error": "Database error occurred."}, set_cookie_sid=cookie_out)
+
+    def _handle_register(
+        self,
+        conn: sqlite3.Connection,
+        body: dict[str, Any],
+        cookie_out: str | None,
+    ) -> None:
+        name = str(body.get("name") or "").strip()
+        email = str(body.get("email") or "").strip().lower()
+        password = str(body.get("password") or "")
+
+        if len(name) < 2:
+            raise APIError(400, "Name must be at least 2 characters.")
+        if not EMAIL_RE.match(email):
+            raise APIError(400, "Please enter a valid email address.")
+        if len(password) < 6:
+            raise APIError(400, "Password must be at least 6 characters.")
+
+        existing = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if existing:
+            raise APIError(409, "An account with this email already exists.")
+
+        now = utc_now_iso()
+        cur = conn.execute(
+            """
+            INSERT INTO users (name, email, password_hash, role, created_at)
+            VALUES (?, ?, ?, 'customer', ?)
+            """,
+            (name[:100], email[:160], hash_password(password), now),
+        )
+        user_id = int(cur.lastrowid)
+        raw_token = self._issue_auth_token(conn, user_id)
+        conn.commit()
+
+        user = {
+            "id": user_id,
+            "name": name[:100],
+            "email": email[:160],
+            "role": "customer",
+            "createdAt": now,
+        }
+        self._send_json(
+            201,
+            {"token": raw_token, "user": user},
+            set_cookie_sid=cookie_out,
+            set_cookie_auth=raw_token,
+        )
+
+    def _handle_login(
+        self,
+        conn: sqlite3.Connection,
+        body: dict[str, Any],
+        cookie_out: str | None,
+    ) -> None:
+        email = str(body.get("email") or "").strip().lower()
+        password = str(body.get("password") or "")
+        if not email or not password:
+            raise APIError(400, "Email and password are required.")
+
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if not row or not verify_password(password, row["password_hash"]):
+            raise APIError(401, "Invalid email or password.")
+
+        raw_token = self._issue_auth_token(conn, int(row["id"]))
+        conn.commit()
+        user = {
+            "id": int(row["id"]),
+            "name": row["name"],
+            "email": row["email"],
+            "role": row["role"],
+            "createdAt": row["created_at"],
+        }
+        self._send_json(
+            200,
+            {"token": raw_token, "user": user},
+            set_cookie_sid=cookie_out,
+            set_cookie_auth=raw_token,
+        )
+
+    def _handle_admin_create_product(
+        self,
+        conn: sqlite3.Connection,
+        body: dict[str, Any],
+        cookie_out: str | None,
+    ) -> None:
+        pid = str(body.get("id") or "").strip().lower()
+        name = str(body.get("name") or "").strip()
+        category = str(body.get("category") or "").strip()
+        description = str(body.get("description") or "").strip()
+        if not pid or not re.match(r"^[a-z0-9-]+$", pid):
+            raise APIError(400, "Valid lowercase product id (letters, numbers, hyphens) is required.")
+        if not name or not category or not description:
+            raise APIError(400, "name, category, and description are required.")
+        try:
+            price = float(body.get("price"))
+            stock = int(body.get("stock", 0))
+        except (TypeError, ValueError) as exc:
+            raise APIError(400, "price must be a number and stock must be an integer.") from exc
+        if price < 0 or stock < 0:
+            raise APIError(400, "price and stock must be non-negative.")
+
+        compare_at = body.get("compareAt")
+        compare_at_val = float(compare_at) if compare_at is not None else None
+        specs = body.get("specs") if isinstance(body.get("specs"), list) else []
+        colors = (
+            body.get("colors")
+            if isinstance(body.get("colors"), list) and body.get("colors")
+            else [{"name": "Default", "hex": "#262626", "bg": "#ece7de"}]
+        )
+        if conn.execute("SELECT 1 FROM products WHERE id = ?", (pid,)).fetchone():
+            raise APIError(409, f"Product '{pid}' already exists.")
+
+        conn.execute(
+            """
+            INSERT INTO products (
+                id, name, category, price, compare_at, rating, reviews,
+                badge, badge_type, featured, stock, description,
+                specs_json, colors_json, art_type, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                pid,
+                name[:120],
+                category[:60],
+                price,
+                compare_at_val,
+                float(body.get("rating", 5.0)),
+                int(body.get("reviews", 0)),
+                body.get("badge"),
+                body.get("badgeType"),
+                int(body.get("featured", 99)),
+                stock,
+                description[:600],
+                json.dumps(specs),
+                json.dumps(colors),
+                str(body.get("artType") or "tray"),
+                utc_now_iso(),
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (pid,)).fetchone()
+        self._send_json(201, {"product": serialize_product(row)}, set_cookie_sid=cookie_out)
+
+    def _handle_admin_update_product(
+        self,
+        conn: sqlite3.Connection,
+        product_id: str,
+        body: dict[str, Any],
+        cookie_out: str | None,
+    ) -> None:
+        existing = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        if not existing:
+            raise APIError(404, "Product not found.")
+        updates = []
+        params: list[Any] = []
+        if "name" in body:
+            updates.append("name = ?")
+            params.append(str(body["name"]).strip()[:120])
+        if "category" in body:
+            updates.append("category = ?")
+            params.append(str(body["category"]).strip()[:60])
+        if "price" in body:
+            price = float(body["price"])
+            if price < 0:
+                raise APIError(400, "price must be non-negative.")
+            updates.append("price = ?")
+            params.append(price)
+        if "stock" in body:
+            stock = int(body["stock"])
+            if stock < 0:
+                raise APIError(400, "stock must be non-negative.")
+            updates.append("stock = ?")
+            params.append(stock)
+        if "description" in body:
+            updates.append("description = ?")
+            params.append(str(body["description"]).strip()[:600])
+        if not updates:
+            raise APIError(400, "No updatable fields provided.")
+        params.append(product_id)
+        conn.execute(f"UPDATE products SET {', '.join(updates)} WHERE id = ?", params)
+        conn.commit()
+        row = conn.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        self._send_json(200, {"product": serialize_product(row)}, set_cookie_sid=cookie_out)
 
     def _handle_list_products(
         self,
@@ -1247,18 +1669,20 @@ class KovaHandler(BaseHTTPRequestHandler):
                     )
 
             order_number = self._generate_order_number(conn)
+            user = self._get_current_user(conn)
             now = utc_now_iso()
             cur = conn.execute(
                 """
                 INSERT INTO orders (
-                    order_number, session_id, full_name, email, address, city, state, zip,
+                    order_number, session_id, user_id, full_name, email, address, city, state, zip,
                     payment_method, card_last4, promo_code, subtotal, discount, shipping,
                     tax, total, item_count, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)
                 """,
                 (
                     order_number,
                     session_id,
+                    user["id"] if user else None,
                     full_name[:120],
                     email[:160],
                     address[:240],

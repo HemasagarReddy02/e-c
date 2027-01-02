@@ -1,0 +1,331 @@
+{
+  "info": {
+    "name": "KOVA E-Commerce API",
+    "description": "Complete Postman collection for testing KOVA backend endpoints (Health, Auth, Products, Cart, Promo, Wishlist, Orders, Newsletter, Admin RBAC).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000" },
+    { "key": "sessionId", "value": "postman-session-1234567890" },
+    { "key": "token", "value": "" },
+    { "key": "cartItemId", "value": "1" },
+    { "key": "orderNumber", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/health" }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "POST Register",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.token) pm.collectionVariables.set('token', j.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alex Morgan\",\n  \"email\": \"alex@example.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.token) pm.collectionVariables.set('token', j.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alex@example.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "GET Current User (Me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "POST Logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "item": [
+        {
+          "name": "GET All Products",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/products" }
+        },
+        {
+          "name": "GET Filter by Category & Sort",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/products?category=Workspace&sort=price-asc" }
+        },
+        {
+          "name": "GET Search Products",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/products?q=kettle" }
+        },
+        {
+          "name": "GET Single Product",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/products/lamp-01" }
+        }
+      ]
+    },
+    {
+      "name": "Cart & Promo",
+      "item": [
+        {
+          "name": "GET Cart",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Session-Id", "value": "{{sessionId}}" }],
+            "url": "{{baseUrl}}/api/cart"
+          }
+        },
+        {
+          "name": "POST Add Item to Cart",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.items && j.items.length) pm.collectionVariables.set('cartItemId', String(j.items[0].id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Session-Id", "value": "{{sessionId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"lamp-01\",\n  \"colorName\": \"Matte Charcoal\",\n  \"qty\": 1\n}"
+            },
+            "url": "{{baseUrl}}/api/cart/items"
+          }
+        },
+        {
+          "name": "PATCH Update Cart Item Qty",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Session-Id", "value": "{{sessionId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"qty\": 2\n}" },
+            "url": "{{baseUrl}}/api/cart/items/{{cartItemId}}"
+          }
+        },
+        {
+          "name": "POST Apply Promo Code",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Session-Id", "value": "{{sessionId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"WELCOME10\"\n}" },
+            "url": "{{baseUrl}}/api/cart/promo"
+          }
+        },
+        {
+          "name": "DELETE Remove Promo Code",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-Session-Id", "value": "{{sessionId}}" }],
+            "url": "{{baseUrl}}/api/cart/promo"
+          }
+        },
+        {
+          "name": "DELETE Remove Cart Item",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-Session-Id", "value": "{{sessionId}}" }],
+            "url": "{{baseUrl}}/api/cart/items/{{cartItemId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Wishlist & Newsletter",
+      "item": [
+        {
+          "name": "GET Wishlist",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Session-Id", "value": "{{sessionId}}" }],
+            "url": "{{baseUrl}}/api/wishlist"
+          }
+        },
+        {
+          "name": "POST Toggle Wishlist",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Session-Id", "value": "{{sessionId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"productId\": \"tote-04\"\n}" },
+            "url": "{{baseUrl}}/api/wishlist/toggle"
+          }
+        },
+        {
+          "name": "POST Subscribe Newsletter",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Session-Id", "value": "{{sessionId}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"shopper@example.com\"\n}" },
+            "url": "{{baseUrl}}/api/newsletter"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "POST Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j.order && j.order.orderNumber) pm.collectionVariables.set('orderNumber', j.order.orderNumber);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Session-Id", "value": "{{sessionId}}" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Alex Morgan\",\n  \"email\": \"alex@example.com\",\n  \"address\": \"42 MG Road\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"KA\",\n  \"zip\": \"560001\",\n  \"payment\": \"upi\"\n}"
+            },
+            "url": "{{baseUrl}}/api/orders"
+          }
+        },
+        {
+          "name": "GET My Orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Session-Id", "value": "{{sessionId}}" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/orders"
+          }
+        },
+        {
+          "name": "GET Order by Number",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Session-Id", "value": "{{sessionId}}" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/orders/{{orderNumber}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin (RBAC Protected)",
+      "item": [
+        {
+          "name": "GET All Orders (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/admin/orders"
+          }
+        },
+        {
+          "name": "POST Create Product (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"candle-13\",\n  \"name\": \"Cedar Soy Candle\",\n  \"category\": \"Home\",\n  \"price\": 1299,\n  \"stock\": 30,\n  \"description\": \"Small-batch hand-poured soy wax candle with warm cedarwood notes.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/admin/products"
+          }
+        },
+        {
+          "name": "PATCH Update Product (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"price\": 1199,\n  \"stock\": 25\n}" },
+            "url": "{{baseUrl}}/api/admin/products/candle-13"
+          }
+        },
+        {
+          "name": "DELETE Product (Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/admin/products/candle-13"
+          }
+        }
+      ]
+    }
+  ]
+}
